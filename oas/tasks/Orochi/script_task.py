@@ -497,7 +497,7 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
             reward_clicks = 0
             deadline = monotonic() + 20
             exit_targets = (self.I_UI_CONFIRM, self.I_I_ACCEPT, self.I_OROCHI_FIRE,
-                            self.I_CHECK_EXPLORATION, self.I_CHECK_TEAM)
+                            self.I_CHECK_EXPLORATION, self.I_CHECK_TEAM, self.I_CHECK_MAIN)
             while 1:
                 self.screenshot()
                 if self.is_in_room(is_screenshot=False) or \

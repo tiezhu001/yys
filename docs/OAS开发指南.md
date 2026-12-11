@@ -1,13 +1,17 @@
-# OnmyojiAutoScript 二次开发指南
+# OAS 二次开发指南
+
+> 状态：待复核 ｜ 范围：oas ｜ 最后核对：2026-12-11 ｜ 依据：从原 `开发指南.md` 迁移，链接已修复，内容待按当前代码复核
+>
+> 联合仓库的启动方式、目录分工和文档入口见 [项目总览与开发入口](项目总览与开发入口.md)。
 
 > 面向**人类开发者**：怎么改规则、怎么加配置、怎么加一个新任务、怎么改导航、怎么调试。
 > 环境已在本机配好（见 §1），本文只讲"改哪里、为什么"。
 >
-> - 给 AI agent 的最小规则在 [`AGENTS.md`](AGENTS.md)
-> - 项目整体分析/评估在 [`OAS项目分析报告.md`](OAS项目分析报告.md)
-> - 图导航框架的**权威说明**是 [`tasks/GameUi/USAGE.md`](tasks/GameUi/USAGE.md)，本文只做摘要和衔接
+> - 给 AI agent 的全仓规则在 [`根 AGENTS.md`](../AGENTS.md)
+> - 项目整体分析/评估归档在 [`OAS项目分析报告`](90-历史归档/2026-10-31-OAS项目分析报告.md)
+> - 图导航框架的**权威说明**是 [`oas/tasks/GameUi/USAGE.md`](../oas/tasks/GameUi/USAGE.md)，本文只做摘要和衔接
 >
-> 行号基于 `dev` 分支 commit `65311c50`，改动后会漂移，**以 grep 为准**。
+> 行号基于上游 `dev` 分支 commit `65311c50` 的副本，当前仓库代码可能已变化，**以 grep 为准**。
 
 ---
 
@@ -15,9 +19,9 @@
 
 | 想做的事 | 看哪 |
 |---|---|
-| 让 AI 助手干活 | `AGENTS.md`（会被自动注入） |
-| 了解项目全貌/技术债 | `OAS项目分析报告.md` |
-| 写页面、连边、跑图导航 | `tasks/GameUi/USAGE.md` |
+| 让 AI 助手干活 | [根 `AGENTS.md`](../AGENTS.md)（会被自动注入） |
+| 了解项目全貌/技术债 | [OAS 项目分析报告（已归档）](90-历史归档/2026-10-31-OAS项目分析报告.md) |
+| 写页面、连边、跑图导航 | [oas/tasks/GameUi/USAGE.md](../oas/tasks/GameUi/USAGE.md) |
 | 改识别规则、加任务、改配置、调试 | **本文** |
 
 ---
@@ -25,7 +29,7 @@
 ## 1. 十分钟跑起来
 
 ```powershell
-cd D:\script-dev\yys\OnmyojiAutoScript-dev
+cd D:\script-dev\yys-script-dev\oas
 
 .\.venv\Scripts\python.exe gui.py      # 桌面 GUI（推荐）
 .\.venv\Scripts\python.exe server.py   # 只有 WebUI：http://127.0.0.1:22267
@@ -43,7 +47,7 @@ uv pip install <pkg> --python .\.venv\Scripts\python.exe
 2. **`setuptools` 不要升级**（当前钉在 `80.10.2`）。84.x 移除了 `pkg_resources`，`adbutils` / `uiautomator2` 会直接 `ModuleNotFoundError`。
 3. **`config/deploy.yaml` 里的 `AutoUpdate` 必须保持 `false`**，否则启动时 `git pull` 会覆盖你的改动（`KeepLocalChanges: true` 是配套项）。
 
-环境细节（uv / Python 3.10.22 / PySide6-Essentials 6.4.3 / 为什么清华镜像会 403）都在 `AGENTS.md`。
+环境细节（uv、Python 版本、PySide6、镜像问题）见本节和 `oas/requirements*.txt`；不可违反的规则见根 [AGENTS.md](../AGENTS.md)。
 
 ---
 
@@ -224,7 +228,7 @@ I_OROCHI_CHECK_10 = RuleImage(roi_front=(440,40,400,100), roi_back=(440,40,400,1
 ### 4.4 重跑生成器
 
 ```powershell
-cd D:\script-dev\yys\OnmyojiAutoScript-dev
+cd D:\script-dev\yys-script-dev\oas
 .\.venv\Scripts\python.exe dev_tools\assets_extract.py
 ```
 
@@ -702,7 +706,7 @@ GUI 的实时状态走的是**另一条路**：`ScriptProcess` 的 `update_queue
 ### 14.2 常用自检
 
 ```powershell
-cd D:\script-dev\yys\OnmyojiAutoScript-dev
+cd D:\script-dev\yys-script-dev\oas
 $py = ".\.venv\Scripts\python.exe"
 
 & $py -c "import script; print('script ok')"

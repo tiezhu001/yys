@@ -4,7 +4,15 @@
 
 - `oas/`：OAS Python 服务端代码副本
 - `oasx/`：OASX Flutter 客户端源码副本
-- `docs/`：开发指南、项目分析和结构文档
+- `docs/`：人员文档正本，入口是 `docs/README.md`
+- `.agents/`：Agent 代码地图、事实和规则，入口是 `.agents/README.md`
+
+## 文档
+
+- 人员文档导航：[docs/README.md](docs/README.md)
+- 项目总览与启动：[docs/项目总览与开发入口.md](docs/项目总览与开发入口.md)
+- OAS 二次开发：[docs/OAS开发指南.md](docs/OAS开发指南.md)
+- Agent 文档导航：[.agents/README.md](.agents/README.md)
 
 ## 开发启动
 
