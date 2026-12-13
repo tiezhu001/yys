@@ -39,13 +39,28 @@ class ScriptProcess(ScriptWSManager):
             logger.warning(f'Script {self.config_name} is initialized')
         if self._process and self._process.is_alive():
             logger.warning(f'Script {self.config_name} is already running and first stop it')
-            self.stop()
+            await self.stop()
         self._process = multiprocessing.Process(target=func,
                                                 args=(self.config_name, self.state_queue, self.log_pipe_in,),
                                                 name=self.config_name,
                                                 daemon=True
                                                 )
         self._process.start()
+
+    def stop_sync(self):
+        self.state = ScriptState.INACTIVE
+        if self._process is None:
+            return
+        if not self._process.is_alive():
+            self._process = None
+            return
+        self._process.terminate()
+        self._process.join(timeout=0.7)
+        if self._process.is_alive():
+            logger.error(f'Script {self.config_name} subprocess terminate failed')
+            self._process.kill()
+            self._process.join(timeout=0.5)
+        self._process = None
 
     async def stop(self):
         self.state = ScriptState.INACTIVE
@@ -55,13 +70,9 @@ class ScriptProcess(ScriptWSManager):
             return
         if not self._process.is_alive():
             logger.warning(f'Script {self.config_name} is not running')
+            self._process = None
             return
-        self._process.terminate()
-        self._process.join(timeout=0.7)
-        if self._process.is_alive():
-            logger.error(f'Script {self.config_name} subprocess terminate failed')
-            self._process.kill()
-        self._process = None
+        self.stop_sync()
 
     async def coroutine_broadcast_state(self):
         try:

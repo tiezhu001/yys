@@ -1,6 +1,6 @@
 # OAS 二次开发指南
 
-> 状态：待复核 ｜ 范围：oas ｜ 最后核对：2026-12-11 ｜ 依据：从原 `开发指南.md` 迁移，链接已修复，内容待按当前代码复核
+> 状态：已核对（静态） ｜ 范围：oas ｜ 最后核对：2026-12-13 ｜ 依据：本次复核任务登记、配置读写、调度与路由，未运行服务端、GUI、游戏或测试
 >
 > 联合仓库的启动方式、目录分工和文档入口见 [项目总览与开发入口](项目总览与开发入口.md)。
 
@@ -11,7 +11,7 @@
 > - 项目整体分析/评估归档在 [`OAS项目分析报告`](90-历史归档/2026-10-31-OAS项目分析报告.md)
 > - 图导航框架的**权威说明**是 [`oas/tasks/GameUi/USAGE.md`](../oas/tasks/GameUi/USAGE.md)，本文只做摘要和衔接
 >
-> 行号基于上游 `dev` 分支 commit `65311c50` 的副本，当前仓库代码可能已变化，**以 grep 为准**。
+> 本文的代码路径和关键符号已按当前联合仓库核对。行号只用于本次核对，后续修改以文件路径、类名和函数名为准；不要把历史行号当作稳定接口。
 
 ---
 
@@ -20,9 +20,11 @@
 | 想做的事 | 看哪 |
 |---|---|
 | 让 AI 助手干活 | [根 `AGENTS.md`](../AGENTS.md)（会被自动注入） |
-| 了解项目全貌/技术债 | [OAS 项目分析报告（已归档）](90-历史归档/2026-10-31-OAS项目分析报告.md) |
+| 查当前模块及调用点 | [代码地图](../.agents/项目知识/project.md) |
 | 写页面、连边、跑图导航 | [oas/tasks/GameUi/USAGE.md](../oas/tasks/GameUi/USAGE.md) |
-| 改识别规则、加任务、改配置、调试 | **本文** |
+| 改识别、加任务、改配置 | §4–5 资源和点击，§6 任务登记，§7 参数读写 |
+| 查导航、战斗、设备、OCR | §8–11 按模块查 |
+| 查服务端、调度或调试 | §12 接口，§13 调度，§14 调试 |
 
 ---
 
@@ -32,7 +34,7 @@
 cd D:\script-dev\yys-script-dev\oas
 
 .\.venv\Scripts\python.exe gui.py      # 桌面 GUI（推荐）
-.\.venv\Scripts\python.exe server.py   # 只有 WebUI：http://127.0.0.1:22267
+.\.venv\Scripts\python.exe server.py --host 127.0.0.1 --port 22267   # 本机 WebUI / API
 ```
 
 装包（venv 由 uv 管理，不要用 `pip` 直接装）：
@@ -41,10 +43,16 @@ cd D:\script-dev\yys-script-dev\oas
 uv pip install <pkg> --python .\.venv\Scripts\python.exe
 ```
 
+项目级镜像源配置在 [`oas/uv.toml`](../oas/uv.toml)，默认使用阿里云 PyPI 镜像；在 `oas` 目录执行 uv 命令时自动生效。临时切换回官方源或指定其他源时，用环境变量覆盖即可：
+
+```powershell
+$env:UV_DEFAULT_INDEX = "https://pypi.org/simple"
+```
+
 三条**不可违反**的环境约定：
 
 1. **cwd 必须是仓库根**。`module/logger.py:59` 在 import 阶段就 `os.chdir(仓库根)`，`module/config/config_model.py` 用 `Path.cwd()/"config"` 读配置。从别的目录启动 = 读不到配置、日志写到奇怪的地方。
-2. **`setuptools` 不要升级**（当前钉在 `80.10.2`）。84.x 移除了 `pkg_resources`，`adbutils` / `uiautomator2` 会直接 `ModuleNotFoundError`。
+2. **`setuptools` 不要未经验证升级**。`requirements.txt` 将其列为不安全依赖，项目在 `module/device/pkg_resources/` 提供兼容替身；变更后必须验证 `adbutils` / `uiautomator2` 导入和截图链路，不能只依据外部版本号判断结果。
 3. **`config/deploy.yaml` 里的 `AutoUpdate` 必须保持 `false`**，否则启动时 `git pull` 会覆盖你的改动（`KeepLocalChanges: true` 是配套项）。
 
 环境细节（uv、Python 版本、PySide6、镜像问题）见本节和 `oas/requirements*.txt`；不可违反的规则见根 [AGENTS.md](../AGENTS.md)。
@@ -55,7 +63,7 @@ uv pip install <pkg> --python .\.venv\Scripts\python.exe
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  tasks/<Task>/         业务层：59 个游戏任务的"怎么做"          │
+│  tasks/<Task>/         业务层：61 个目录（含公共框架目录）        │
 │    script_task.py  assets.py  config.py  page.py  *.json      │
 ├──────────────────────────────────────────────────────────────┤
 │  tasks/Component/      可复用积木：战斗、邀请、加成、换御魂…     │
@@ -73,7 +81,7 @@ uv pip install <pkg> --python .\.venv\Scripts\python.exe
 ```
 
 **一句话分工**：`module/` 负责"怎么截图、怎么点、怎么存配置"，`tasks/` 负责"什么时候点哪里"。
-**改任务基本不用碰 `module/`**——近 90 天 305 次提交里热点全在 `tasks/Component/*` 和各任务 `script_task.py`。
+改任务前先确认是否真的需要改 `module/`；多数业务逻辑位于 `tasks/Component/*` 和各任务的 `script_task.py`，公共机制变更则必须同步检查调用方。
 
 ---
 
@@ -241,7 +249,7 @@ cd D:\script-dev\yys-script-dev\oas
 
 ### 4.5 标注工具（annotator）
 
-不想手写 ROI 时用它：`module/server/tool.py`（62 KB）+ `module/server/tool_router.py`，路由前缀 **`/tool/annotator`**：
+不想手写 ROI 时用它：`module/server/tool.py` + `module/server/tool_router.py`，路由前缀 **`/tool/annotator`**：
 
 - 页面：`GET /tool/annotator`；
 - 会话/截图：`/annotator/api/session`、`/annotator/api/emulator/{start|stop|status|capture}`；
@@ -283,7 +291,7 @@ cd D:\script-dev\yys-script-dev\oas
 
 ## 6. 写一个新任务
 
-以新增一个假想任务 `NewTask` 为例。**四个文件 + 两个登记点**，缺一个就会出现"任务跑不了 / 界面里看不到 / 配置不生效"。
+以新增一个假想任务 `NewTask` 为例。调度执行和配置接入有必需文件；图导航接入是可选能力。缺少执行入口会导致任务跑不了，缺少配置模型或菜单登记会导致配置或界面不可用。
 
 ### 6.1 目录
 
@@ -291,7 +299,7 @@ cd D:\script-dev\yys-script-dev\oas
 tasks/NewTask/
 ├── config.py        # pydantic 配置
 ├── script_task.py   # 入口：class ScriptTask
-├── page.py          # 可选：接入图导航
+├── page.py          # 可选：接入 GameUi 图导航
 ├── o/               # 模板图 + 规则 JSON（通常放这里）
 │   ├── new_task_button.png
 │   └── image.json / click.json / ocr.json …
@@ -307,11 +315,15 @@ from tasks.Component.config_base import ConfigBase, Time
 from tasks.Component.config_scheduler import Scheduler
 
 
-class NewTask(ConfigBase):
-    scheduler: Scheduler = Field(default_factory=Scheduler)   # 必须有：enable / next_run / priority
+class NewTaskOptions(ConfigBase):
     limit_count: int = Field(default=10, description='limit_count_help')
     limit_time: Time = Field(default=Time(minute=30), description='limit_time_help')
     enable_buff: bool = Field(default=True, description='enable_buff_help')
+
+
+class NewTask(ConfigBase):
+    scheduler: Scheduler = Field(default_factory=Scheduler)
+    options: NewTaskOptions = Field(default_factory=NewTaskOptions)
 ```
 
 约定：
@@ -332,9 +344,11 @@ from tasks.NewTask.config import NewTask
 new_task: NewTask = Field(default_factory=NewTask)
 ```
 
-字段名用**下划线小写**，`config.new_task.limit_count` 才能取到。`ConfigModel.type('new_task')` 通过 `__annotations__` 反查类名，所以类名和字段名要对应。
+字段名用**下划线小写**，`config.new_task.options.limit_count` 才能取到。`ConfigModel.type('new_task')` 通过 `__annotations__` 反查类名，所以类名和字段名要对应。
 
-### 6.4 登记到 GUI 菜单（必须）
+默认调度规则为 `FILTER`。核对 `module/config/config_manual.py` 的 `SCHEDULER_PRIORITY` 是否包含新任务，避免任务到期后被过滤。详见 §13.1。
+
+### 6.4 登记到 GUI 菜单（需要展示时）
 
 `module/config/config_menu.py:15-46` 里把 `'NewTask'` 加到对应分组的列表：
 
@@ -342,9 +356,9 @@ new_task: NewTask = Field(default_factory=NewTask)
 'Daily Task': ['DailyTrifles', 'AreaBoss', 'NewTask', ...],
 ```
 
-不登记 = GUI 左侧菜单里没有这个任务（但调度器仍能跑）。
+菜单分组由 `ConfigMenu` 提供。调度器独立检查配置中的 `scheduler` 和排队规则。
 
-### 6.5 `page.py`（可选，但推荐）
+### 6.5 `page.py`（仅在接入 GameUi 时需要）
 
 ```python
 from tasks.GameUi.default_pages import page_exploration
@@ -359,20 +373,18 @@ page_exploration.connect(page_new_task, NewTaskAssets.I_GOTO_NEW_TASK,
                          key="page_exploration->page_new_task")
 ```
 
-只要文件放在 `tasks/NewTask/page.py`，`PageRegistry.load_all_pages()`（`tasks/GameUi/registry.py:70`）会自动 import，**不需要任何中央登记**。
+只要文件放在 `tasks/NewTask/page.py`，`PageRegistry.load_all_pages()` 会自动 import，**不需要任何中央登记**。当前调度器只要求 `script_task.py`；已有大量旧任务没有 `page.py`，不要为了满足图导航登记规则而给未使用 GameUi 的任务强行添加空页面。
 
 ### 6.6 `script_task.py`
 
 ```python
-import datetime
-
 from module.exception import TaskEnd
 from module.logger import logger
-from tasks.base_task import BaseTask
 from tasks.Component.GeneralBattle.general_battle import GeneralBattle
 from tasks.GameUi.game_ui import GameUi
 from tasks.NewTask.assets import NewTaskAssets
 from tasks.NewTask.config import NewTask
+from tasks.NewTask.page import page_new_task
 
 
 class ScriptTask(GeneralBattle, GameUi, NewTaskAssets):
@@ -380,10 +392,10 @@ class ScriptTask(GeneralBattle, GameUi, NewTaskAssets):
         cfg: NewTask = self.config.new_task
 
         # 1) 走到目标页面（图导航）
-        self.goto_page(self.pages.page_new_task)
+        self.goto_page(page_new_task)
 
         # 2) 主循环
-        count, limit = 0, cfg.limit_count
+        count, limit = 0, cfg.options.limit_count
         while count < limit:
             if not self.appear(self.I_NEW_TASK_START):
                 logger.warning('未找到开始按钮，退出')
@@ -396,14 +408,14 @@ class ScriptTask(GeneralBattle, GameUi, NewTaskAssets):
             count += 1
 
         # 4) 写回调度器
-        self.set_next_run(task='NewTask', finish=True, success=True)
+        self.set_next_run(task='NewTask', finish=True, success=(count == limit))
         raise TaskEnd
 ```
 
 要点：
 
 - **`run()` 必须以 `raise TaskEnd` 结束**，否则调度器认为任务没跑完。
-- `self.config` 是整个 `ConfigModel`，取本任务配置用 `self.config.new_task`（下划线）。
+- `self.config` 是 `Config`，通过 `__getattr__` 转发到 `self.config.model`。本例用 `self.config.new_task.options` 读取参数组。
 - `BaseTask` 提供 `appear / appear_then_click / ocr_appear / click / swipe / list_find / wait_until_* / ui_*`；**没有 `long_click()`**，长按请 `self.click(self.L_XXX)`（`click()` 接受 `RuleClick/RuleLongClick/RuleImage/RuleOcr`）。
 - 被 `@interval_timer` 包裹的方法在 `limit` 秒内重复调用**直接返回缓存值**——"明明条件变了却没反应"先怀疑这个。
 - 资产的类名来自 `assets.py` 的类定义，`class ScriptTask(..., NewTaskAssets)` 之后就能 `self.I_XXX`。
@@ -417,11 +429,11 @@ class ScriptTask(GeneralBattle, GameUi, NewTaskAssets):
 # 语法与导入
 .\.venv\Scripts\python.exe -c "from tasks.NewTask.script_task import ScriptTask; print('ok')"
 
-# 配置能否反序列化（会生成 config/*.json 的新字段）
-.\.venv\Scripts\python.exe -c "from module.config.config import Config; c=Config('oas1'); print(c.new_task.limit_count)"
+# 仅检查示例模型默认值，不加载本地实例
+.\.venv\Scripts\python.exe -c "from tasks.NewTask.config import NewTask; print(NewTask().options.limit_count)"
 ```
 
-然后在 GUI 里启动，`NewTask` 出现在菜单里就说明三处登记都通了。
+联调时分别验证菜单、参数读写、任务入队和完成后的 `next_run`。菜单可见只说明分组可用。
 
 ---
 
@@ -440,33 +452,17 @@ class ScriptTask(GeneralBattle, GameUi, NewTaskAssets):
 | `MultiLine` | `:52`，`Annotated[str, WithJsonSchema({'type': 'multi_line'})]` | 多行文本 |
 | `Enum(str, Enum)` | 各任务 `config.py` | 下拉框 |
 
-**只有这些类型能被 GUI 正确渲染**：`module/server/script_router.py:124` 收到 `types` 参数后按 `integer / number / boolean / string / date_time / time_delta / time` 逐个强转，不认识的一律原样透传（`case _: pass`），非法值抛 `HTTPException(400, 'Argument type error: ...')`。
+### 7.2 参数从哪里来
 
-### 7.2 配置怎么变成 GUI 控件（链路）
-
-```
-GET /script/{name}/{task}/args
-  → MainManager.config_cache(name).model.script_task(task)      # script_router.py:120
-  → ConfigModel.gui_args(task)  → json.dumps(task_gui.schema())  # config_model.py:202-224
-  → 前端按 JSON Schema 逐字段渲染
-PUT /script/{name}/{task}/{group}/{argument}/value?types=...
-  → 类型强转 → ConfigModel.script_set_arg(...)                   # script_router.py:124-155
-```
-
-所以**在 `tasks/<X>/config.py` 里加一个字段，GUI 会自己长出一个控件**，不用改前端、不用改 `args.json`。
-唯一的特例处理：`Scheduler.success_interval / failure_interval` 的 schema `type` 被强行改成 `'string'`（`config_model.py:214-224`）。
+- OASX 走 HTTP。查 `module/server/script_router.py` 的 `/{script_name}/{task}/args` 和 `/{script_name}/{task}/{group}/{argument}/value`，对应客户端 `ApiClient.getScriptTask`、`putScriptArg`。请求参数见[接口与协议](接口与协议.md#oasx-当前使用的-http-接口)。
+- `ConfigModel.script_task` 从任务 schema 提取组定义，合并当前值后返回。新增普通字段应放在参数组模型中，检查 `ArgsController` 和 `views/args/group_view.dart` 是否支持该类型。
+- Python 桌面 GUI 从 `module/gui/context/process_manager.py` 查 `gui_args`，继续跟到 `ConfigModel.gui_args`。两端需要分别验证。
 
 ### 7.3 保存语义（重要）
 
-`ConfigModel.__setattr__`（`config_model.py:170-179`）：**每给配置字段赋一次值，就立刻 `logger.info('auto save config')` + `save()` 落盘**。
+`ConfigModel.__setattr__` 对模型自身的赋值调用 `save()`。修改嵌套组字段不会自动触发父模型的这一方法。HTTP 写入在路由中按 `types` 转换值，再由 `ConfigModel.script_set_arg` 设置组字段并显式保存。排查重启后丢值时检查实际写入点和返回值。
 
-后果：
-
-- 不要在循环里写 `self.config.new_task.limit_count = i`——那是 N 次磁盘写入；
-- 想临时改值，用局部变量；
-- `save()` 走 `write_json(self.config_name, self.model_dump())`，所以 JSON 里是**全量**的当前模型。
-
-### 7.4 `Scheduler`（每个任务都有）
+### 7.4 `Scheduler`（独立调度的任务）
 
 `tasks/Component/config_scheduler.py`：
 
@@ -512,7 +508,7 @@ float_time: Time = Time(hour=0)
 | `PageRegistry.load_all_pages()` | `registry.py:70` 自动 import 所有 `tasks/*/page.py` |
 | `goto_page(dest)` | Dijkstra 规划；每步 2 帧确认；单条边连失 3 次触发关弹窗；超时抛 `GamePageUnknownError` |
 
-### 8.2 真实样例（`tasks/Orochi/page.py` 全文 16 行）
+### 8.2 真实样例（`tasks/Orochi/page.py`）
 
 ```python
 from tasks.GameUi.default_pages import page_exploration, page_soul_zones, page_shikigami_records
@@ -540,8 +536,8 @@ page_shikigami_records.connect(page_orochi, GlobalGameAssets.I_UI_BACK_YELLOW,
 
 ### 8.4 迁移现状（写新代码时的判断依据）
 
-- 全仓 **只有 6 个 `page.py`**：`tasks/GameUi/page.py`(2878 B)、`tasks/ActivityShikigami/page.py`(4017)、`tasks/Exploration/page.py`(2460)、`tasks/Orochi/page.py`(1028)、`tasks/OtherWorldTwilight/page.py`(631)、`tasks/DailyTrifles/page.py`(471)。
-- `Page(` 出现 110 处，`Transition(` 只有 2 处 → 新的 `connect()` API 是主流，旧 `page_x.link(...)` 在部分 `page.py` 里已被整段注释。
+- 全仓当前仍只有 6 个 `page.py`：`tasks/GameUi/page.py`、`tasks/ActivityShikigami/page.py`、`tasks/Exploration/page.py`、`tasks/Orochi/page.py`、`tasks/OtherWorldTwilight/page.py`、`tasks/DailyTrifles/page.py`。这表示 GameUi 处于渐进迁移状态，不表示其余任务不能运行。
+- 新代码使用 `Page.connect()`；旧 `page_x.link(...)` 仍可能出现在部分迁移代码中，改造前以目标任务实际调用为准。
 - **结论**：新任务建议用 `Page + connect`；改造老任务时别一次性全搬，先在 `goto_page` 里替换掉一段硬编码流程。
 
 已废弃（见到就换）：`ui_goto` / `ui_goto_page` / `ui_get_current_page` / `try_close_unknown_page` / `run_additional`，旧字段 `ui_current` / `ui_close` / `links`。
@@ -554,8 +550,8 @@ page_shikigami_records.connect(page_orochi, GlobalGameAssets.I_UI_BACK_YELLOW,
 
 | 文件 | 作用 |
 |---|---|
-| `general_battle.py`（29 KB） | `GeneralBattle` mixin，21 个方法 |
-| `battle_wait.py`（71 KB，仓库最热的文件，近 90 天改 25 次） | 战斗中的结算/奖励/翻牌判定，最脆弱 |
+| `general_battle.py` | `GeneralBattle` mixin，战斗复用入口 |
+| `battle_wait.py` | 战斗中的结算/奖励/翻牌判定，修改前先读对应测试和调用方 |
 | `config_general_battle.py` | `GeneralBattleConfig`：锁阵容、预设队伍、绿标、随机点击 |
 | `battle.py` | 战斗相关的原子动作 |
 | `gb/` `gw/` `finish_click.json` | 规则 JSON + 模板图 |
@@ -590,7 +586,7 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl)
 
 - `Screenshot`（`screenshot.py:289`）支持 8 种后端：`ADB / ADB_nc / uiautomator2 / DroidCast / DroidCast_raw / scrcpy / window_background / nemu_ipc`；
 - `screenshot_method: 'auto'` 时跑 `run_simple_screenshot_benchmark()` **实测选最快**的；
-- 桌面模式走 `method/desktop_impl.py`（1,146 行，纯 mixin `DesktopWindow`），用 Win32 消息驱动《阴阳师》PC 客户端，窗口标题 `('阴阳师-网易游戏', '阴阳师-MuMu模拟器专版')`，可通过 `script.desktop.window_title` 覆盖。
+- 桌面模式走 `method/desktop_impl.py`（当前静态盘点 1,324 行，纯 mixin `DesktopWindow`），用 Win32 消息驱动《阴阳师》PC 客户端，窗口标题 `('阴阳师-网易游戏', '阴阳师-MuMu模拟器专版')`，可通过 `script.desktop.window_title` 覆盖。
 
 ### 10.2 加一种截图后端
 
@@ -639,10 +635,10 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl)
 | 前缀 | 文件 | 内容 |
 |---|---|---|
 | `/home` | `home_router.py` | `/test`、`/home_menu`、`POST /notify_test`、`/kill_server`、`/update_info`、`/execute_update`、`PUT /chinese_translate`、`/additional_translate`、`/export_diagnostic` |
-| `/script` | `script_router.py` | 配置 CRUD、`/{name}/{task}/args`、`PUT …/{group}/{argument}/value`、`/{name}/start|stop`、`/{name}/{task}/sync_next_run` |
+| 无 | `script_router.py` | `/test`、`/script_menu`、配置与参数、脚本启停、`/ws/{script_name}`。具体路径见[接口与协议](接口与协议.md) |
 | `/tool` | `tool_router.py` | `/annotator/*` 全套标注 API |
 
-两个**未实现的 SSE 桩**：`GET /script/{name}/state` 和 `/{name}/log` 目前只 `yield "data: Hello, SSE!"` / `"data: log"`，每秒一次（`script_router.py:172-199`）。
+两个**未实现的 SSE 桩**：`GET /{name}/state` 和 `/{name}/log` 目前只 `yield "data: Hello, SSE!"` / `"data: log"`，每秒一次（`script_router.py:172-199`）。
 GUI 的实时状态走的是**另一条路**：`ScriptProcess` 的 `update_queue` + `gui_update_task` 回调（`module/gui/process/script_process.py`）。
 
 其他文件：`main_manager.py`（`mm` 单例，管所有 `ScriptProcess`）、`config_manager.py`（配置文件的新建/复制/改名/删除）、`diagnostic.py`（导出诊断包）、`updater.py`（自更新）、`annotator_rule_schema.py`（标注工具的规则 schema）。
@@ -658,19 +654,19 @@ GUI 的实时状态走的是**另一条路**：`ScriptProcess` 的 `update_queue
 - QML：`module/gui/qml/**`，入口 `app.qml`；
 - 上下文对象：`module/gui/context/{add_config, setting, process_manager, utils}.py`（`gui.py` 里注入给 QML）；
 - 自定义 QML 类型：`qml_register_type(PaintImage, 'PaintImage')`、`qml_register_type(RuleFile, 'RuleFile')`（`gui.py`）；
-- ⚠️ `module/gui/res_rcc.py` 与 `res_rc.py` **各 42,912 行、内容重复**，是 `pyside6-rcc` 的产物。**改 UI 一般不需要重编译**；只有新增资源（图片/字体/qml 之外的二进制）时才要重跑 rcc，且先 `grep` 确认哪个被 import（当前是 `res_rcc`）。
+- ⚠️ `module/gui/res_rcc.py` 与 `res_rc.py` 是内容重复的 `pyside6-rcc` 产物。**改 UI 一般不需要重编译**；只有新增资源（图片/字体/qml 之外的二进制）时才要重跑 rcc，且先确认哪个被 import（当前是 `res_rcc`）。
 
 ---
 
 ## 13. 调度 / 多开 / 风控
 
-### 13.1 三种排队规则（`module/config/scheduler.py`，96 行）
+### 13.1 三种排队规则（`module/config/scheduler.py`）
 
 | 规则 | 行为 |
 |---|---|
 | `ScheduleRule.FILTER` | 用 `Filter(regex=r"(.*)", attr=["command"])` 按 `ConfigManual.SCHEDULER_PRIORITY` 的字符串过滤/排序 |
 | `ScheduleRule.FIFO` | 按 `next_run` 升序；**`Restart` 永远被插到最前**（remove + insert(0)） |
-| `ScheduleRule.PRIORITY` | 按 `priority` 分组，组内 FIFO，再按组名排序合并 |
+| `ScheduleRule.PRIORITY` | 按 `priority` 分组，组内 FIFO，再按优先级数值升序合并 |
 
 `SCHEDULER_PRIORITY` 在 `module/config/config_manual.py`，形如
 `Restart > SoulsTidy > KekkaiUtilize > ... > TrueOrochi > RichMan > MetaDemon > ...`。
@@ -681,7 +677,7 @@ GUI 的实时状态走的是**另一条路**：`ScriptProcess` 的 `update_queue
 ### 13.2 让任务"下一次什么时候跑"
 
 - 任务内：`self.set_next_run(task='Xxx', finish=True, success=True, server=..., target=...)`；
-- 外部触发：`PUT /script/{name}/{task}/sync_next_run?target_dt=...`（内部 `config.task_delay` + `config.get_next()` + `broadcast_state`）；
+- 外部触发：`PUT /{script_name}/{task}/sync_next_run?target_dt=...`（内部 `config.task_delay` + `config.get_next()` + `broadcast_state`）；
 - 间隔由 `scheduler.success_interval` / `failure_interval`（`TimeDelta`）决定，失败时用 `failure_interval`。
 
 ### 13.3 风控与排队
@@ -716,14 +712,14 @@ $env:QT_QPA_PLATFORM="offscreen"; & $py gui.py     # 无头跑 GUI，看 QML 报
 & $py -m pytest tests -q --ignore=tests/tasks/Component/GeneralBattle/test_battle_wait.py
 ```
 
-测试现状：`tests/` 7 个文件，`43 passed + 16 subtests`。`tests/tasks/Component/GeneralBattle/test_battle_wait.py` **在 dev 分支就是坏的**（`ImportError: cannot import name '_DEFAULT_PER_BATTLE'`），测试文件混用 `unittest` 与 `pytest`，`.github/workflows/` 里**没有任何测试步骤**——所以别指望 CI 帮你挡回归。
+测试现状：静态盘点 `tests/` 下有 9 个 Python 测试文件。本次未运行测试，历史报告中的测试数字不作为当前结果；`tests/tasks/Component/GeneralBattle/test_battle_wait.py` 仍需单独核对。测试文件混用 `unittest` 与 `pytest`，`.github/workflows/` 目前没有可见的 pytest 测试步骤。
 
 ### 14.3 常见报错对照
 
 | 报错 | 原因 / 处理 |
 |---|---|
 | `Please set emulator resolution to 1280x720` | 分辨率不对（§10.3） |
-| `ModuleNotFoundError: No module named 'pkg_resources'` | `setuptools` 被升到 84.x，降回 `80.10.2` |
+| `ModuleNotFoundError: No module named 'pkg_resources'` | `setuptools` 版本或兼容替身发生变化；先检查当前 venv、`module/device/pkg_resources/` 和 adb 依赖导入，不要未经验证直接升级或降级 |
 | `ImportError: cannot import name '_DEFAULT_PER_BATTLE'` | 已知坏测试，忽略该文件 |
 | 识别率突然全崩 | 游戏 UI 改版 → 重抓图 + 重跑 `assets_extract.py` |
 | 改了 JSON 不生效 | 忘跑生成器（§4.4） |
@@ -755,11 +751,11 @@ $env:QT_QPA_PLATFORM="offscreen"; & $py gui.py     # 无头跑 GUI，看 QML 报
 | 7 | 桌面模式 ROI 要 +2 | `DESKTOP_ROI_MATCH_PAD`，模拟器是 0 |
 | 8 | `interval_timer` 缓存 | 同方法在 `limit` 秒内返回旧值 |
 | 9 | 不要 `pip install -e .` | 没有 `pyproject.toml` / `setup.py`，不是可安装包 |
-| 10 | `module/config/argument/` 大部分是死代码 | 8 个 schema 只有 `args.json` 还被引用；`menu.json`/`task.yaml`/`gui.yaml`/`override.yaml`/`default.yaml` 全仓 0 引用 |
+| 10 | `module/config/argument/` 可能包含历史配置入口 | 修改前用 `rg` 确认实际引用；不要把其中的 YAML/JSON 文件自动当作当前配置协议 |
 | 11 | `ConfigUpdater.update_config()` 是 `pass` | 老配置文件不会自动迁移，新字段靠 pydantic 默认值 |
 | 12 | `/tool/annotator` 能写源码 | 配合 CORS `*`，只在本机暴露 |
-| 13 | 17 处裸 `except:` | 错误被静默吞掉时先 `rg "except:"` |
-| 14 | 165 处 `time.sleep` | 调度是同步阻塞的，别在任务里混 asyncio |
+| 13 | 裸 `except:` 可能吞掉错误 | 错误被静默吞掉时先 `rg "except:"` |
+| 14 | 任务代码使用同步等待 | 调度是同步阻塞的，别在任务里混 asyncio；修改前检查目标调用链 |
 | 15 | 别动 `requirements.txt` | 它是 `pip-compile` 产物，改 `requirements-in.txt` 后重生成 |
 
 ---
@@ -768,24 +764,24 @@ $env:QT_QPA_PLATFORM="offscreen"; & $py gui.py     # 无头跑 GUI，看 QML 报
 
 | 文件 | 行数/大小 | 什么时候看它 |
 |---|---|---|
-| `script.py` | 755 行 | 调度循环、异常映射、zerorpc 接口 |
-| `tasks/base_task.py` | 857 行 | 所有感知/动作 API 的签名与语义 |
-| `tasks/GameUi/USAGE.md` | 347 行 | 图导航的权威说明 |
+| `script.py` | 669 行（静态盘点） | 调度循环、异常映射、zerorpc 接口 |
+| `tasks/base_task.py` | 775 行（静态盘点） | 所有感知/动作 API 的签名与语义 |
+| `tasks/GameUi/USAGE.md` | 263 行（静态盘点） | 图导航的权威说明 |
 | `tasks/GameUi/page_definition.py` | — | `Page` / `Transition` 的定义 |
-| `tasks/GameUi/navigator.py` | 896 行 | Dijkstra、边惩罚、未知页关闭 |
-| `tasks/GameUi/default_pages.py` | 376 行 | 全局页面与边（新增公共界面看这里） |
-| `tasks/Component/config_base.py` | 114 行 | `ConfigBase` 与 `Time/DateTime/TimeDelta/MultiLine` |
-| `tasks/Component/config_scheduler.py` | 34 行 | `Scheduler` 字段 |
-| `tasks/Component/GeneralBattle/general_battle.py` | 29 KB | 战斗复用入口 |
+| `tasks/GameUi/navigator.py` | 740 行（静态盘点） | Dijkstra、边惩罚、未知页关闭 |
+| `tasks/GameUi/default_pages.py` | 308 行（静态盘点） | 全局页面与边（新增公共界面看这里） |
+| `tasks/Component/config_base.py` | 91 行（静态盘点） | `ConfigBase` 与 `Time/DateTime/TimeDelta/MultiLine` |
+| `tasks/Component/config_scheduler.py` | 26 行（静态盘点） | `Scheduler` 字段 |
+| `tasks/Component/GeneralBattle/general_battle.py` | 当前代码 | 战斗复用入口 |
 | `module/atom/image.py` | — | `RuleImage` 匹配语义、ROI padding |
-| `module/config/config_model.py` | 496 行 | 配置模型、`gui_args`、`save` |
-| `module/config/config_menu.py` | 68 行 | GUI 菜单分组（新增任务要登记） |
-| `module/config/scheduler.py` | 96 行 | 三种排队规则 |
-| `module/device/screenshot.py` | 289 行 | 截图后端与 1280×720 校验 |
-| `module/device/method/desktop_impl.py` | 1,146 行 | PC 客户端窗口控制 |
-| `module/server/app.py` + `script_router.py` | 126 + 236 行 | HTTP 接口与配置读写 |
-| `dev_tools/assets_extract.py` | 430 行 | JSON → `assets.py` 编译器 |
-| `dev_tools/generate_requirements.py` | 1,865 B | 唯一记录 `PySide6==6.4.3` 的地方 |
+| `module/config/config_model.py` | 442 行（静态盘点） | 配置模型、`gui_args`、`save` |
+| `module/config/config_menu.py` | 60 行（静态盘点） | GUI 菜单分组（新增菜单任务要登记） |
+| `module/config/scheduler.py` | `TaskScheduler.schedule` | 三种排队规则 |
+| `module/device/screenshot.py` | 254 行（静态盘点） | 截图后端与 1280×720 校验 |
+| `module/device/method/desktop_impl.py` | 1,324 行（静态盘点） | PC 客户端窗口控制 |
+| `module/server/app.py` + `script_router.py` | 100 + 199 行（静态盘点） | HTTP 接口与配置读写 |
+| `dev_tools/assets_extract.py` | 364 行（静态盘点） | JSON → `assets.py` 编译器 |
+| `dev_tools/generate_requirements.py` | 依赖扫描脚本 | 生成依赖记录；不要把行数或文件大小当作接口 |
 
 ---
 

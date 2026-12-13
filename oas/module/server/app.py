@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 
 import argparse
 from starlette import status
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from module.logger import logger
+from module.ocr.rpc import shutdown_ocr_server
 from module.server.home_router import home_app
 from module.server.script_router import script_app
 from module.server.tool_router import tool_app
@@ -46,6 +47,8 @@ app.include_router(script_app)
 app.include_router(tool_app)
 
 annotator_static_dir = Path(__file__).resolve().parent / "web" / "annotator" / "static"
+ui_dist_dir = Path(__file__).resolve().parent / "web" / "ui"
+ui_assets_dir = ui_dist_dir / "assets"
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -65,6 +68,32 @@ class NoCacheStaticFiles(StaticFiles):
 if annotator_static_dir.exists():
     app.mount("/tool/annotator/static", NoCacheStaticFiles(directory=str(annotator_static_dir)), name="annotator_static")
 
+if ui_assets_dir.exists():
+    app.mount("/assets", NoCacheStaticFiles(directory=str(ui_assets_dir)), name="ui_assets")
+
+
+@app.get("/", include_in_schema=False)
+async def serve_ui_index():
+    index_file = ui_dist_dir / "index.html"
+    if index_file.exists():
+        return FileResponse(str(index_file), headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(
+        "<h3>OAS Web UI 尚未构建</h3><p>请在 <code>oas/frontend</code> 目录执行 <code>npm run build</code> 后刷新。</p>",
+        status_code=200,
+    )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def serve_favicon():
+    for candidate in (
+        ui_dist_dir / "favicon.ico",
+        Path(__file__).resolve().parents[2] / "deploy" / "launcher" / "logo.ico",
+        Path(__file__).resolve().parents[1] / "gui" / "res" / "icon.ico",
+    ):
+        if candidate.exists():
+            return FileResponse(str(candidate))
+    return JSONResponse(status_code=404, content={"detail": "favicon not found"})
+
 
 async def on_startup():
     """
@@ -72,11 +101,14 @@ async def on_startup():
     :return:
     """
     logger.info('OAS web service startup done')
-    if app.state.script_instances:
+    if getattr(app.state, 'script_instances', None):
         await mm.restart_processes(app.state.script_instances)
 
 
 async def on_shutdown():
+    logger.info('OAS web service shutting down...')
+    await mm.stop_all()
+    shutdown_ocr_server()
     logger.info('OAS web service shutdown done')
 
 

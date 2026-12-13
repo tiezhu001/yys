@@ -55,8 +55,12 @@ def empty_function(*args, **kwargs):
     pass
 
 
-# Ensure running in Alas root folder
-os.chdir(os.path.join(os.path.dirname(__file__), '../'))
+# Ensure running in Alas root folder (allow OAS_WORK_DIR override for installed builds)
+_oas_work_dir = os.environ.get('OAS_WORK_DIR')
+if _oas_work_dir and os.path.isdir(_oas_work_dir):
+    os.chdir(_oas_work_dir)
+else:
+    os.chdir(os.path.join(os.path.dirname(__file__), '../'))
 # cnocr will set root logger in cnocr.utils
 # Delete logging.basicConfig to avoid logging the same message twice.
 logging.basicConfig = empty_function

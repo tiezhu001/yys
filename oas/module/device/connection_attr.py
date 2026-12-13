@@ -245,9 +245,8 @@ class ConnectionAttr:
         #     if os.path.exists(file):
         #         return os.path.abspath(file)
 
-        # Try adb in python environment
-        import sys
-        file = os.path.join(sys.executable, '../Lib/site-packages/adbutils/binaries/adb.exe')
+        # Try adb bundled with adbutils
+        file = os.path.join(os.path.dirname(adbutils.__file__), 'binaries', 'adb.exe')
         file = os.path.abspath(file).replace('\\', '/')
         if os.path.exists(file):
             return file

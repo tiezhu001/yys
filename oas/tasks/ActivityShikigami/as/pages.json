@@ -2,11 +2,20 @@
   {
     "itemName": "shi",
     "imageName": "as_shi.png",
-    "roiFront": "1187,463,39,28",
-    "roiBack": "1165,128,83,393",
+    "roiFront": "455,295,35,75",
+    "roiBack": "430,270,100,130",
     "method": "Template matching",
-    "threshold": 0.7,
-    "description": "进入活动"
+    "threshold": 0.8,
+    "description": "庭院活动入口（红框角色）"
+  },
+  {
+    "itemName": "activity_battle",
+    "imageName": "as_activity_battle.png",
+    "roiFront": "210,410,65,150",
+    "roiBack": "190,390,110,190",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "活动主页-罪狱试炼入口"
   },
   {
     "itemName": "back_green",

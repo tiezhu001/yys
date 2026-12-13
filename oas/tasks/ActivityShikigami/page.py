@@ -2,7 +2,6 @@ from tasks.ActivityShikigami.assets import ActivityShikigamiAssets as asa
 from tasks.GameUi.page import Page, page_main
 from tasks.GlobalGame.assets import GlobalGameAssets as gga
 from tasks.GameUi.assets import GameUiAssets as G
-from tasks.Component.RightActivity.assets import RightActivityAssets as RAA
 from tasks.base_task import BaseTask as BT
 
 # ************************************* 活动部分 *****************************************#
@@ -17,11 +16,32 @@ from tasks.base_task import BaseTask as BT
 # page_act_list.link(button=G.L_ACT_LIST_OCR, destination=page_act_list_climb_act)
 # page_act_list_climb_act.link(button=G.I_BACK_ACT_LIST, destination=page_main)
 
-# 爬塔活动主要界面
-page_climb_act = Page(asa.I_TO_BATTLE_MAIN)
+# 爬塔活动主页
+page_activity_home = Page(asa.I_ACTIVITY_BATTLE)
+page_activity_home.add_enter_success_hooks(gga.I_UI_REWARD, asa.I_SKIP_BUTTON, asa.I_CONFIRM_SKIP, asa.I_RED_EXIT)
+page_activity_home.connect(page_main, G.I_BACK_Y, key="page_activity_home->page_main")
+
+# 爬塔活动战斗准备界面
+page_climb_act = Page(asa.I_CHECK_BATTLE_MAIN)
 page_climb_act.add_enter_success_hooks(gga.I_UI_REWARD, asa.I_SKIP_BUTTON, asa.I_CONFIRM_SKIP, asa.I_RED_EXIT)
-page_climb_act.connect(page_main, G.I_BACK_Y, key="page_climb_act->page_main")
-page_main.connect(page_climb_act, [asa.I_SHI, RAA.I_TOGGLE_BUTTON], key="page_main->page_climb_act")
+page_climb_act.connect(page_activity_home, G.I_BACK_Y, key="page_climb_act->page_activity_home")
+
+
+def enter_climb_act(task):
+    if not task.appear_then_click(asa.I_SHI, interval=1.5):
+        return False
+    # 庭院进入活动有一段卡牌过场，等待过场结束后再交给导航确认
+    return task.wait_until_appear(asa.I_ACTIVITY_BATTLE, wait_time=10)
+
+
+def enter_activity_battle(task):
+    if not task.appear_then_click(asa.I_ACTIVITY_BATTLE, interval=1.5):
+        return False
+    return task.wait_until_appear(asa.I_CHECK_BATTLE_MAIN, wait_time=8)
+
+
+page_main.connect(page_activity_home, enter_climb_act, key="page_main->page_activity_home")
+page_activity_home.connect(page_climb_act, enter_activity_battle, key="page_activity_home->page_climb_act")
 
 # page_act_list_climb_act.link(button=G.I_ACT_LIST_GOTO_ACT, destination=page_climb_act)
 # # 爬塔活动副界面

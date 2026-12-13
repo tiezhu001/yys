@@ -129,6 +129,13 @@ class Adb(Connection):
         # which would cause image decode problem. So i check and remove the header there.
         screenshot = remove_prefix(screenshot, b'long long=8 fun*=10\n')
 
+        # 部分模拟器（如 MuMu 开启多 display 时）会在 screencap 输出前打印
+        # “[Warning] Multiple displays were found ...” 文本，
+        # 文本混进 PNG 数据会导致 cv2.imdecode 失败，这里从 PNG 文件头开始截取。
+        png_start = screenshot.find(b'\x89PNG\r\n\x1a\n')
+        if png_start > 0:
+            screenshot = screenshot[png_start:]
+
         image = np.frombuffer(screenshot, np.uint8)
         if image is None:
             raise ImageTruncated('Empty image after reading from buffer')
@@ -157,12 +164,109 @@ class Adb(Connection):
             logger.warning(f'Unexpected screenshot: {screenshot}')
         raise OSError(f'cannot load screenshot')
 
+    def reset_screencap_display(self) -> None:
+        """
+        清除缓存的截图 display，下次截图时重新检测。
+        """
+        self._screencap_display_id = ''
+        self._screencap_display_checked = 0.0
+
+    def _resolve_screencap_display_id(self) -> str:
+        """
+        MuMu 15 等多显示器模拟器会把游戏渲染到非默认 display，
+        `screencap` 默认抓的是 display 0（桌面），需要找到游戏所在 display 的物理 id。
+        找不到时返回空字符串，沿用 screencap 默认行为。
+        """
+        package = getattr(self, 'package', None)
+        if not package or package == 'auto':
+            return ''
+        try:
+            windows = self.adb_shell(['dumpsys', 'window', 'displays'], timeout=5)
+            if isinstance(windows, bytes):
+                windows = windows.decode('utf-8', 'ignore')
+            logical_id = ''
+            for block in re.split(r'(?m)^\s*Display: mDisplayId=', windows)[1:]:
+                display_id = block.split(None, 1)[0]
+                if package in block:
+                    logical_id = display_id
+                    break
+            if not logical_id:
+                return ''
+
+            displays = self.adb_shell(['dumpsys', 'display'], timeout=5)
+            if isinstance(displays, bytes):
+                displays = displays.decode('utf-8', 'ignore')
+            match = re.search(
+                rf'Display {logical_id}:\s*\n\s*mDisplayId={logical_id}\s*\n'
+                rf'\s*mPrimaryDisplayDevice=[^\n]*\(local:(\d+)\)',
+                displays
+            )
+            if match:
+                return match.group(1)
+        except Exception as e:
+            logger.debug(f'Resolve screencap display failed: {e}')
+        return ''
+
+    def _resolve_input_display_id(self) -> str:
+        """
+        MuMu 12/15 等多显示器模拟器会把游戏放到非默认 display，
+        `input` 默认发给 display 0（桌面），需要显式指定游戏所在 display。
+        找不到或游戏就在 display 0 时返回空字符串。
+        """
+        package = getattr(self, 'package', None)
+        if not package or package == 'auto':
+            return ''
+        try:
+            windows = self.adb_shell(['dumpsys', 'window', 'displays'], timeout=5)
+            if isinstance(windows, bytes):
+                windows = windows.decode('utf-8', 'ignore')
+            for block in re.split(r'(?m)^\s*Display: mDisplayId=', windows)[1:]:
+                display_id = block.split(None, 1)[0]
+                if package in block and display_id != '0':
+                    return display_id
+        except Exception as e:
+            logger.debug(f'Resolve input display failed: {e}')
+        return ''
+
+    def _input_display_id(self) -> str:
+        now = time.time()
+        if now - getattr(self, '_input_display_checked', 0.0) > 5:
+            self._input_display_checked = now
+            self._input_display_cached = self._resolve_input_display_id()
+            if self._input_display_cached:
+                logger.info(f'Input display id: {self._input_display_cached}')
+        return getattr(self, '_input_display_cached', '')
+
+    def _input_command(self, *args) -> list:
+        display_id = self._input_display_id()
+        if display_id:
+            return ['input', '-d', display_id, *args]
+        return ['input', *args]
+
     @retry
     @Config.when(DEVICE_OVER_HTTP=False)
     def screenshot_adb(self):
-        data = self.adb_shell(['screencap', '-p'], stream=True)
+        display_id = getattr(self, '_screencap_display_id', None)
+        if display_id is None:
+            display_id = ''
+            self._screencap_display_id = ''
+        if not display_id and time.time() - getattr(self, '_screencap_display_checked', 0.0) > 5:
+            # 每秒 3 次截图时不要每次都跑 dumpsys，5 秒内只检测一次
+            self._screencap_display_checked = time.time()
+            display_id = self._resolve_screencap_display_id()
+            self._screencap_display_id = display_id
+            if display_id:
+                logger.info(f'Screencap display id: {display_id}')
+
+        cmd = ['screencap', '-p']
+        if display_id:
+            cmd += ['-d', display_id]
+        data = self.adb_shell(cmd, stream=True)
         if len(data) < 500:
             logger.warning(f'Unexpected screenshot: {data}')
+            if display_id:
+                # display id 可能已失效（模拟器重启/切换显示器），下次重新检测
+                self.reset_screencap_display()
 
         return self.__process_screenshot(data)
 
@@ -186,7 +290,7 @@ class Adb(Connection):
     @retry
     def click_adb(self, x, y):
         start = time.time()
-        self.adb_shell(['input', 'tap', x, y])
+        self.adb_shell(self._input_command('tap', x, y))
         if time.time() - start <= 0.05:
             self.sleep(0.05)
 
@@ -196,7 +300,7 @@ class Adb(Connection):
         if getattr(self, 'is_desktop', False):
             return self.swipe_window_message(p1, p2)
         duration = int(duration * 1000)
-        self.adb_shell(['input', 'swipe', *p1, *p2, duration])
+        self.adb_shell(self._input_command('swipe', *p1, *p2, duration))
 
     def long_click_adb(self, x: float, y: float, duration: float):
         """
@@ -208,7 +312,7 @@ class Adb(Connection):
         """
         if not 0 < duration < 3:
             duration = duration / 1000
-        self.adb_shell(['input', 'swipe', x, y, x, y, int(duration*1000)])
+        self.adb_shell(self._input_command('swipe', x, y, x, y, int(duration*1000)))
 
     @retry
     def app_current_adb(self):
@@ -369,17 +473,20 @@ class Adb(Connection):
         start_point = smooth_points[0]
 
         # 按下起始点
-        self.adb_shell(['input', 'motionevent', 'DOWN', str(start_point[0]), str(start_point[1])])
+        self.adb_shell(self._input_command('motionevent', 'DOWN',
+                                           str(start_point[0]), str(start_point[1])))
 
         # 移动到后续点
         for i, point in enumerate(smooth_points[1:], start=1):
             # 给点间隔
             time.sleep(interval)
-            self.adb_shell(['input', 'motionevent', 'MOVE', str(point[0]), str(point[1])])
+            self.adb_shell(self._input_command('motionevent', 'MOVE',
+                                               str(point[0]), str(point[1])))
 
         # 抬起手指
         final_point = smooth_points[-1]
-        self.adb_shell(['input', 'motionevent', 'UP', str(final_point[0]), str(final_point[1])])
+        self.adb_shell(self._input_command('motionevent', 'UP',
+                                           str(final_point[0]), str(final_point[1])))
 
 
 if __name__ == "__main__":

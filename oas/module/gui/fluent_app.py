@@ -9,6 +9,13 @@ from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtCore import Qt, QObject, QTranslator, QLocale, Slot
 from pathlib import Path
 
+# FluentUI 的 QML 插件依赖同目录下的 fluentui.dll；Qt 在 Windows 上按 PATH 搜索插件依赖
+_FLUENTUI_DIR = Path(__file__).resolve().parent / "FluentUI"
+if os.name == "nt":
+    os.environ["PATH"] = os.fspath(_FLUENTUI_DIR) + os.pathsep + os.environ.get("PATH", "")
+    if hasattr(os, "add_dll_directory"):
+        _FLUENTUI_DLL_DIR = os.add_dll_directory(os.fspath(_FLUENTUI_DIR))
+
 from module.gui.utils import get_work_path
 from module.gui.Bridge import bridge
 from module.logger import logger

@@ -1,0 +1,6 @@
+# uv 项目级配置：默认使用国内 PyPI 镜像
+# 优先级：命令行参数 > 环境变量（UV_DEFAULT_INDEX）> 本文件 > 用户级配置
+# 备用镜像：https://mirrors.ustc.edu.cn/pypi/simple
+[[index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true

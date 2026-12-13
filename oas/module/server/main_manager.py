@@ -111,4 +111,19 @@ class MainManager(ConfigManager):
             await self.script_process[instance].start()
 
 
+    async def stop_all(self):
+        for name, script_p in list(self.script_process.items()):
+            try:
+                await script_p.stop()
+            except Exception as e:
+                logger.error(f'Stop script {name} failed: {e}')
+
+    def stop_all_sync(self):
+        for name, script_p in list(self.script_process.items()):
+            try:
+                script_p.stop_sync()
+            except Exception as e:
+                logger.error(f'Stop script {name} failed: {e}')
+
+
 mm = MainManager()

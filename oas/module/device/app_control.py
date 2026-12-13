@@ -36,6 +36,7 @@ class AppControl(Adb, Uiautomator2):
             self.app_start_uiautomator2()
         else:
             self.app_start_adb()
+        self.reset_screencap_display()
 
     def app_stop(self):
         method = self.config.script.device.screenshot_method
@@ -44,6 +45,7 @@ class AppControl(Adb, Uiautomator2):
             self.app_stop_uiautomator2()
         else:
             self.app_stop_adb()
+        self.reset_screencap_display()
 
     def dump_hierarchy(self) -> etree._Element:
         """

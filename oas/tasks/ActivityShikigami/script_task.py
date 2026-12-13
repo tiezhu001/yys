@@ -160,7 +160,7 @@ class ScriptTask(StateMachine, GameUi, Battle, BaseActivity, SwitchSoul, Activit
             except LimitCountOut as e:
                 while 1:
                     self.screenshot()
-                    if self.appear(self.I_TO_BATTLE_MAIN):
+                    if self.appear(self.I_CHECK_BATTLE_MAIN) or self.appear(self.I_TO_BATTLE_MAIN):
                         break
                     if self.appear_then_click(self.I_UI_BACK_CIRCLE, interval=1.5):
                         continue
@@ -305,7 +305,7 @@ class ScriptTask(StateMachine, GameUi, Battle, BaseActivity, SwitchSoul, Activit
         while 1:
             self.screenshot()
 
-            if self.appear(self.I_TO_BATTLE_MAIN):
+            if self.appear(self.I_CHECK_BATTLE_MAIN) or self.appear(self.I_TO_BATTLE_MAIN):
                 break
             if self.appear_then_click(self.I_UI_BACK_CIRCLE, interval=1.5):
                 continue
@@ -408,12 +408,20 @@ class ScriptTask(StateMachine, GameUi, Battle, BaseActivity, SwitchSoul, Activit
         根据配置判断当前爬塔类型是否锁定阵容, 并执行锁定或解锁
         """
         enable_preset = getattr(battle_conf, f"enable_{self.climb_type}_preset", False)
+        click_img, stop_img = (self.I_LOCK, self.I_UNLOCK) if enable_preset else (self.I_UNLOCK, self.I_LOCK)
+        self.screenshot()
+        if self.appear(stop_img):
+            logger.info(f'Team already {"unlocked" if enable_preset else "locked"}')
+            return
+        if not self.appear(click_img):
+            logger.warning('Team lock button not found, skip lock team')
+            return
         if not enable_preset:
             logger.info(f'Lock {self.climb_type} team')
-            self.ui_click(self.I_UNLOCK, stop=self.I_LOCK, interval=1.5)
+            self.ui_click(click_img, stop=stop_img, interval=1.5, timeout=8)
             return
         logger.info(f'Unlock {self.climb_type} team')
-        self.ui_click(self.I_LOCK, stop=self.I_UNLOCK, interval=1.5)
+        self.ui_click(click_img, stop=stop_img, interval=1.5, timeout=8)
 
     def check_tickets_enough(self) -> bool:
         """

@@ -2,14 +2,12 @@
 
 本文件是全仓规则的唯一真源。子目录的 `AGENTS.md` 只补充该范围的规则，不得与本文件冲突。回答、方案和文档正文默认使用中文；代码、命令、路径和标识符保留原文。
 
-## 1. 阅读顺序
+## 1. 按需定位
 
-1. 根 `AGENTS.md`（本文件）。
-2. [docs/README.md](docs/README.md)：人员文档导航。
-3. [.agents/README.md](.agents/README.md)：Agent 代码地图、事实和按任务读取入口。
-4. 用户指定的需求、方案或当前任务相关代码。
-
-文档规则见 [docs/文档治理/02-目录结构与命名规范.md](docs/文档治理/02-目录结构与命名规范.md) 和 [03-文档生命周期与更新门禁.md](docs/文档治理/03-文档生命周期与更新门禁.md)。`docs/` 是人员文档正本，`.agents/` 是 Agent 知识层，`.ai-work/` 是临时工作区。
+1. 遵守本文件和目标目录适用的 `AGENTS.md`，已注入的规则无需重读。优先看用户指定材料。
+2. 已知文件、报错或功能名时，直接用 `rg -n` 查实现、调用方和相关测试。新增功能先找同模块的相似实现及注册点。
+3. 不清楚模块时，查 [.agents/README.md](.agents/README.md) 对应行。仅当调用链跨模块或约束不明时，按关键词补读相关小节。能说明改动位置、影响范围和验证方式就停止扩读。
+4. 不要批量加载 `docs/`、`.agents/` 或沿链接逐篇阅读。文档描述与实现有出入时，核对当前源码并指出差异。
 
 ## 2. 安全规则
 
@@ -42,28 +40,13 @@
 3. **任务 `run()` 必须以 `raise TaskEnd` 结束**，否则调度器会认为任务未完成。
 4. **识别坐标基准是 1280×720**；其他分辨率直接判失败。
 5. **`oas/config/deploy.yaml` 保持 `AutoUpdate: false` 和 `KeepLocalChanges: true`**，否则启动时可能被 `git pull` 覆盖。
-6. **不要升级 `setuptools`**：当前钉在兼容版本；升级到移除 `pkg_resources` 的版本会导致 `adbutils` / `uiautomator2` 崩溃。
+6. **不要未经验证升级 `setuptools`**：`requirements.txt` 将其列为不安全依赖，项目还提供 `module/device/pkg_resources/` 兼容替身；任何 setuptools 变更都必须先做设备依赖导入和截图验证，不要把外部版本推断成已验证结论。
 7. **不要使用 `oas/deploy/` 下的安装器或启动器**：它们期望整合包 `toolkit` 结构和 `./toolkit/python.exe`，当前仓库不满足。
 
-新增任务至少登记三处：
+## 5. 常用源码入口
 
-| 位置 | 作用 |
-| --- | --- |
-| `oas/module/config/config_model.py` | 加 import 和 `Field(default_factory=...)`，否则配置读不到 |
-| `oas/module/config/config_menu.py` | 加入菜单分组，否则 GUI / 客户端看不到 |
-| `oas/tasks/<Name>/page.py` | 放入后由 `PageRegistry` 自动发现，无需中央登记 |
-
-任务索引见 [docs/任务与功能索引.md](docs/任务与功能索引.md)。
-
-## 5. 读什么、别读什么
-
-优先读：
-
-- `oas/script.py`、`oas/tasks/base_task.py`
-- `oas/tasks/GameUi/USAGE.md`
-- `oas/module/atom/image.py`
-- `oas/module/config/scheduler.py`
-- `oas/tasks/Orochi/{script_task,config}.py`
+- OAS 任务从 `oas/tasks/<Name>/script_task.py` 的 `ScriptTask.run` 进入。配置看同目录 `config.py`。只有图导航涉及 `page.py`。新增可调度任务查 [新增任务登记](docs/任务与功能索引.md#新增任务登记)。
+- OAS 服务端接口查 `oas/module/server/*_router.py`，新版桌面壳查 `oas/desktop_app.py`，新版前端页面查 `oas/frontend/src/`（构建产物输出到 `oas/module/server/web/ui/`），打包流水线查 `oas/packaging/`。旧版 Qt/QML GUI 位于 `oas/module/gui/`（历史遗留，非主入口）。原 `oasx/` Flutter 客户端已移除。
 
 不要为了理解主流程而读取以下噪音：
 
@@ -106,19 +89,4 @@ $py = ".\.venv\Scripts\python.exe"
 - 分析报告、评审记录带日期；长期文档名不带日期。
 - 历史报告归档到 `docs/90-历史归档/`，归档后不作为当前依据。
 - 临时材料按 `.ai-work/分析规划/`、`代码评审/`、`验证记录/`、`任务交接/`、`工具运行/` 分类。
-- 代码、接口、配置、任务或启动方式变化时，按 [更新门禁](docs/文档治理/03-文档生命周期与更新门禁.md) 更新文档。
-
-## 8. 文档指针
-
-| 需要什么 | 文件 |
-| --- | --- |
-| 人员文档入口 | `docs/README.md` |
-| 项目总览、目录、启动、改动边界 | `docs/项目总览与开发入口.md` |
-| OAS 二次开发 | `docs/OAS开发指南.md` |
-| OASX 客户端开发 | `docs/OASX开发指南.md` |
-| 运行、端口、日志和常见问题 | `docs/运行与排障.md` |
-| HTTP / WebSocket 接口 | `docs/接口与协议.md` |
-| 任务目录与菜单分组 | `docs/任务与功能索引.md` |
-| 图导航权威说明 | `oas/tasks/GameUi/USAGE.md` |
-| Agent 代码地图与事实 | `.agents/README.md` |
-| 文档治理规则与进度 | `docs/文档治理/00-任务清单与当前进度.md` |
+- 交付前按 [更新门禁](docs/文档治理/03-文档生命周期与更新门禁.md#更新门禁) 核对本次变化对应的行，只更新受影响的内容。人员文档入口见 [docs/README.md](docs/README.md)。
